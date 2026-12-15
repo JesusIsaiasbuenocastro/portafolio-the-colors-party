@@ -15,7 +15,8 @@ function Editor({ init, cats, onSave, onCancel }) {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (!files.length) return;
-    setBusy(true); setErr('');
+    setBusy(true); 
+    setErr('');
     const out = [], fails = [];
     for (const f of files) {
       const bad = checkImage(f);
@@ -57,7 +58,7 @@ function Editor({ init, cats, onSave, onCancel }) {
       </div>
       <label>Descripción</label>
       <textarea value={it.desc} onChange={(e) => set('desc', e.target.value)} />
-      <label>Fotos (la primera es la portada)</label>
+      <label>Fotos (Solo se permiten 5 fotos)</label>
       <input type="file" accept="image/*" multiple onChange={addPhotos} />
       {busy && <div className="note">Procesando fotos…</div>}
       {err && <div className="note err" role="alert">{err}</div>}

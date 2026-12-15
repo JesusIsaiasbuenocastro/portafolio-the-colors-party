@@ -14,14 +14,21 @@ export const setSession = (r) => {
 export const clearSession = () => { token = null; refreshToken = null; };
 
 export class ApiError extends Error {
-  constructor(status, message, fields = {}) { super(message); this.status = status; this.fields = fields; }
+  constructor(status, message, fields = {}) { 
+    super(message); 
+    this.status = status; 
+    this.fields = fields; 
+  }
 }
 
-const toFields = (d) => {
-  const e = d?.errors ?? d?.fieldErrors;
-  if (Array.isArray(e)) return Object.fromEntries(e.map((x) => [x.field, x.message]));
-  return e && typeof e === 'object' ? e : {};
-};
+const toFields = (d) =>  {
+  if (!d?.errors) return {};  
+
+  return Object.entries(d.errors).reduce((acc, [field, message]) => {
+    acc[field] = message;
+    return acc;
+  }, {});
+}
 
 /* ───────────── REFRESH TOKEN ─────────────
    Punto único donde se renueva el access token.
@@ -84,7 +91,9 @@ async function request(path, { method = 'GET', body, retry = true } = {}) {
 
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data?.detail || data?.message || data?.title || `Error ${res.status}`, toFields(data));
+  if (!res.ok) {
+    throw new ApiError(res.status, Object.values(data.errors), toFields(data));
+  }
   return data;
 }
 
