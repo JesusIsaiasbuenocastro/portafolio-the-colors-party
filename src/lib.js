@@ -1,4 +1,4 @@
-import { useState,useEffect,useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { http } from './api/http';
 const API_URL = import.meta.env.VITE_API_URL;
 const TENANT_CODE = import.meta.env.VITE_TENANT;
@@ -72,19 +72,41 @@ const load = async (signal) => {
 //Guarda la configuracion en local storage
 //const persist = (d) => localStorage.setItem(KEY, JSON.stringify(d));
 // Guardar configuración en Spring Boot
-const persist = async (data) => {
- const response =  http.put ("/api/v1/site-config", data);
-  // Soportar respuestas 200 con JSON y 204 sin contenido.
-  
-  return   response;
-};
+const persist = (data) => http.put('/api/v1/site-config', data);
 
+/* Sube una imagen a POST /api/v1/site-config/images (multipart, campo "file")
+   y devuelve la URL que regresa el endpoint. Esa URL es la que se guarda en el JSON de configuración. */
+export async function uploadImage(file, max = 1200) {
+  const blob = await resizeImage(file, max, 'blob');
+  const form = new FormData();
+  form.append('file', blob, file.name.replace(/\.[^.]+$/, '') + '.jpg');
+  const res = await http.post('/api/v1/site-config/images', form);
+  // Acepta { url }, { imageUrl }, { location } o un string plano.
+  const url = typeof res === 'string' ? res : res?.url ?? res?.imageUrl ?? res?.location ?? res?.path;
+  if (!url) throw new Error('La API no regresó la URL de la imagen.');
+  return url;
+}
 
+/* Las fotos recién elegidas se guardan como data URL (vista previa local, aún no subidas).
+   Al pulsar "Guardar" se suben con uploadPending() y se reemplazan por la URL de la API. */
+export const isPending = (u) => typeof u === 'string' && u.startsWith('data:');
 
+export async function uploadPending(u, max = 1200) {
+  if (!isPending(u)) return u; // ya es una URL de la API
+  const blob = await (await fetch(u)).blob();
+  return uploadImage(new File([blob], `foto-${uid()}.jpg`, { type: blob.type || 'image/jpeg' }), max);
+}
+
+/* Convierte la URL guardada en una que el <img> pueda mostrar:
+   si la API regresa una ruta relativa (/uploads/...) se antepone VITE_API_URL. */
+export const imgUrl = (u) => (!u || /^(https?:|data:|blob:)/.test(u) ? u : `${API_URL}${u.startsWith('/') ? '' : '/'}${u}`);
 
 export function useStore() {
-  const [data, setData] = useState(null);
+  const [data, setDataState] = useState(null);
   const [error, setError] = useState('');
+  // Copia siempre actualizada del JSON completo (cfg, why, cats, items, …) para armar el PUT.
+  const dataRef = useRef(null);
+  const setData = (d) => { dataRef.current = d; setDataState(d); };
 
   // Cargar configuración al iniciar
   useEffect(() => {
@@ -107,17 +129,17 @@ export function useStore() {
     return () => controller.abort();
   }, []);
 
-  // Guardar configuración
+  // Guardar configuración.
+  // PUT reemplaza todo el recurso: se envía SIEMPRE el JSON completo.
+  // `next` puede ser el objeto completo o solo lo que cambió ({ items }, { cfg }, …): se combina con el actual.
   const save = useCallback(async (next) => {
+    const full = { ...dataRef.current, ...next };
     try {
       setError('');
-
-      //mandar llamar el api para el guardado de imagees
-
-      const result = await persist(next);
-
-      setData(result);
-
+      const result = await persist(full);
+      // El estado queda con lo que se envió (el JSON completo), no con la respuesta de la API,
+      // por si el backend responde 204 o solo una parte del objeto.
+      setData(full);
       return result;
     } catch (err) {
       setError(err.message);
@@ -142,7 +164,7 @@ export function useStore() {
   return [data, save, error];
 }*/
 
-export function resizeImage(file, max = 900) {
+export function resizeImage(file, max = 900, as = 'dataurl') {
   return new Promise((ok, fail) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
@@ -150,7 +172,8 @@ export function resizeImage(file, max = 900) {
       c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      ok(c.toDataURL('image/jpeg', 0.78));
+      if (as === 'blob') c.toBlob((b) => (b ? ok(b) : fail(new Error('No se pudo procesar la imagen.'))), 'image/jpeg', 0.78);
+      else ok(c.toDataURL('image/jpeg', 0.78));
     };
     img.onerror = fail;
     img.src = url;

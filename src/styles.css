@@ -26,6 +26,10 @@ nav a{font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;text-decora
 .hero h1{color:var(--pink);font-size:clamp(2.4rem,6vw,4rem);text-transform:uppercase;margin-bottom:26px}
 .art{border-radius:28px;background:linear-gradient(160deg,#fde7f0,#e6dcf8 60%,#dbeefa);aspect-ratio:1/.9;display:grid;place-items:center;overflow:hidden}
 .art img{width:100%;height:100%;object-fit:cover}.art svg{width:78%}
+/* Imagen principal completa: sin recorte, el marco se adapta y el fondo desenfocado rellena los bordes */
+.art.has-img{position:relative;aspect-ratio:auto;min-height:280px;max-height:78vh}
+.art.has-img .main{position:relative;z-index:1;display:block;width:100%;height:auto;max-height:78vh;object-fit:contain}
+.art.has-img .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(22px) saturate(1.2);transform:scale(1.15);opacity:.55}
 .band{padding:64px 0}
 .band h2{font-size:clamp(1.8rem,4vw,2.5rem);margin-bottom:16px;color:#fff}
 .band.pink{background:var(--pink);color:#fff}.band.purple{background:var(--purple);color:#fff;padding-bottom:56px}
@@ -92,4 +96,46 @@ textarea{min-height:90px;resize:vertical}.emo{width:70px;flex:none}
   .hd{grid-template-columns:1fr auto}.nl,.nr{display:none}.burger{display:block;grid-column:2;grid-row:1}.logo{font-size:1.7rem}
   .art{aspect-ratio:1/.8}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+/* ───────── Animaciones del sitio ───────── */
+@keyframes fadeUp{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes popIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+@keyframes floatY{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-14px) rotate(2deg)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%{box-shadow:0 6px 20px rgba(0,0,0,.28),0 0 0 0 rgba(31,168,85,.55)}70%{box-shadow:0 6px 20px rgba(0,0,0,.28),0 0 0 18px rgba(31,168,85,0)}100%{box-shadow:0 6px 20px rgba(0,0,0,.28),0 0 0 0 rgba(31,168,85,0)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+
+/* Hero: entrada al cargar */
+.hero-txt>*{animation:fadeUp .8s cubic-bezier(.2,.7,.2,1) both}
+.hero-txt>:nth-child(2){animation-delay:.12s}.hero-txt>:nth-child(3){animation-delay:.26s}
+.art{animation:popIn 1s .15s cubic-bezier(.2,.7,.2,1) both}
+.bln{transform-box:fill-box;transform-origin:50% 100%;animation:floatY var(--t,5s) ease-in-out var(--d,0s) infinite}
+
+/* Aparición al hacer scroll (solo si JS activó .anim) */
+.anim .reveal{opacity:0;transform:translateY(28px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1);transition-delay:var(--d,0ms)}
+.anim .reveal.zoom{transform:scale(.9)}
+.anim .reveal.in{opacity:1;transform:none}
+/* Ya visibles: el hover vuelve a responder sin el retraso escalonado */
+.anim .card.reveal.in{transition:transform .3s ease,box-shadow .3s ease}
+.anim .card.reveal.in:hover{transform:translateY(-6px)}
+.anim .circle.reveal.in{transition:transform .4s ease}
+.anim .circle.reveal.in:hover{transform:scale(1.03) rotate(-2deg)}
+
+/* Interacciones */
+.btn{transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}
+.btn:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(74,58,92,.18);filter:brightness(1.04)}
+.chip{transition:background .2s,color .2s,transform .2s}.chip:hover{transform:translateY(-2px)}
+.card{transition:transform .3s ease,box-shadow .3s ease}
+.card:hover{transform:translateY(-6px);box-shadow:0 14px 30px rgba(74,58,92,.16)}
+.ph img{transition:transform .6s ease}.card:hover .ph img{transform:scale(1.06)}
+.flower svg{transition:transform .8s ease}.w:hover .flower svg{animation:spin 6s linear infinite}
+.circle{transition:transform .4s ease}.circle:hover{transform:scale(1.03) rotate(-2deg)}
+.fab{animation:pulse 2.4s ease-out infinite;transition:transform .2s}.fab:hover{transform:scale(1.08)}
+.drop{animation:fadeUp .25s ease both}
+.lb{animation:fadeIn .25s ease}.lb img{animation:popIn .35s cubic-bezier(.2,.7,.2,1)}
+
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .anim .reveal{opacity:1;transform:none}
+}

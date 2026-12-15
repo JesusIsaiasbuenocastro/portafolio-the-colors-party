@@ -1,6 +1,17 @@
 const BASE = import.meta.env.VITE_API_URL || '';
-let token = null; // el access token vive solo en memoria (no en localStorage)
+// Los tokens viven solo en memoria (no en localStorage): al recargar la página hay que volver a entrar.
+let token = null;        // JWT de acceso (campo "token" del login/refresh)
+let refreshToken = null; // refresh token opaco (campo "refreshToken"); el backend lo rota en cada refresh
 export const setToken = (t) => { token = t || null; };
+export const getToken = () => token;
+
+/* Guarda la sesión con la respuesta de /auth/login o /auth/refresh:
+   { token, tokenType, expiresInSeconds, refreshToken } */
+export const setSession = (r) => {
+  token = r?.token ?? r?.accessToken ?? null;
+  refreshToken = r?.refreshToken ?? null;
+};
+export const clearSession = () => { token = null; refreshToken = null; };
 
 export class ApiError extends Error {
   constructor(status, message, fields = {}) { super(message); this.status = status; this.fields = fields; }
@@ -12,33 +23,70 @@ const toFields = (d) => {
   return e && typeof e === 'object' ? e : {};
 };
 
-async function request(path, { method = 'GET', body, isImg = true} = {}) {
-    let res;
-    const isFormData = body instanceof FormData;
-    
-    try {
-       res = await fetch(`${BASE}${path}`, {
-        method,
-        headers,
-        body: body === undefined
-            ? undefined
-            : isFormData
-            ? body
-            : JSON.stringify(body)
-        });
-        const isAuth = path.startsWith('/api/v1/auth/login');
-    
+/* ───────────── REFRESH TOKEN ─────────────
+   Punto único donde se renueva el access token.
+   request() lo llama automáticamente cuando la API responde 401 y luego reintenta la petición.
+   Contrato: POST /api/v1/auth/refresh  body { refreshToken }  →  { token, refreshToken, ... } */
+const REFRESH_PATH = '/api/v1/auth/refresh';
+const EXPIRED = 'Tu sesión expiró. Vuelve a iniciar sesión.';
+let refreshing = null; // evita varios refresh simultáneos: todas las peticiones esperan la misma promesa
 
-    } catch (error) {
+async function refreshAccessToken() {
+  if (!refreshToken) throw new ApiError(401, EXPIRED);
+  if (!refreshing) {
+    refreshing = (async () => {
+      let res;
+      try {
+        res = await fetch(`${BASE}${REFRESH_PATH}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+      } catch {
         throw new ApiError(0, 'No se pudo conectar con el servidor. Revisa que la API esté en ejecución.');
-    }
- 
+      }
+      const data = res.ok ? await res.json().catch(() => null) : null;
+      if (!data?.token) { clearSession(); throw new ApiError(401, EXPIRED); }
+      // El backend rota el refresh token: hay que guardar el nuevo, el anterior ya no sirve.
+      setSession(data);
+      return data.token;
+    })().finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+
+const NO_REFRESH = ['/api/v1/auth/login', '/api/v1/auth/register', REFRESH_PATH];
+
+async function request(path, { method = 'GET', body, retry = true } = {}) {
+  const isFormData = body instanceof FormData;
+  // Con FormData NO se pone Content-Type: el navegador agrega multipart/form-data con su boundary.
+  const headers = {
+    ...(isFormData || body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method : method,
+      headers : headers,
+      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'No se pudo conectar con el servidor. Revisa que la API esté en ejecución.');
+  }
+
+  // Access token vencido → renovar una vez y reintentar la misma petición.
+  if (res.status === 401 && retry && !NO_REFRESH.some((p) => path.startsWith(p))) {
+    await refreshAccessToken();
+    return request(path, { method, body, retry: false });
+  }
+
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data?.detail || data?.message || data?.title || `Error ${res.status}`, toFields(data));
   return data;
 }
-
 
 export const http = {
   get: (p) => request(p),

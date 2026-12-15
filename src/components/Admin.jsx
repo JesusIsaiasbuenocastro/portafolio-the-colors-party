@@ -1,23 +1,41 @@
 import { useState } from 'react';
-import { SEED, money, uid, resizeImage } from '../lib.js';
+import { SEED, money, uid, resizeImage, uploadPending, isPending, imgUrl } from '../lib.js';
 import { authApi } from '../api/index.js';
-import { setToken } from '../api/http.js';
-import { v, collect, hasErrors, clean } from '../utils/Validator.js';
+import { setSession, clearSession } from '../api/http.js';
+import { v, collect, hasErrors, clean, checkImage } from '../utils/Validator.js';
 import Field, { a11y } from './admin/Field.jsx';
 
 function Editor({ init, cats, onSave, onCancel }) {
   const [it, setIt] = useState(init);
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setIt((o) => ({ ...o, [k]: v }));
+  const [err, setErr] = useState('');
+  // Solo genera la vista previa local (data URL). La subida a la API ocurre al pulsar "Guardar".
   const addPhotos = async (e) => {
-    setBusy(true);
-    const out = [];
-    for (const f of Array.from(e.target.files || [])) { 
-        try { 
-            out.push(await resizeImage(f));s
-        } catch { /* se omite */ } }
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    setBusy(true); setErr('');
+    const out = [], fails = [];
+    for (const f of files) {
+      const bad = checkImage(f);
+      if (bad) { fails.push(bad); continue; }
+      try { out.push(await resizeImage(f)); }
+      catch { fails.push(`"${f.name}": no se pudo leer la imagen.`); }
+    }
     setIt((o) => ({ ...o, imgs: [...o.imgs, ...out] }));
-    setBusy(false); e.target.value = '';
+    if (fails.length) setErr(fails.join(' '));
+    setBusy(false);
+  };
+  // Sube las fotos pendientes, cambia cada data URL por la URL de la API y entonces guarda el paquete.
+  const submit = async () => {
+    setBusy(true); setErr('');
+    try {
+      const imgs = await Promise.all(it.imgs.map((u) => uploadPending(u)));
+      await onSave({ ...it, imgs, price: +it.price || 0, name: it.name.trim() });
+    } catch (x) {
+      setErr(x.message || 'No se pudieron subir las fotos.');
+    } finally { setBusy(false); }
   };
   const cover = (i) => setIt((o) => ({ ...o, imgs: [o.imgs[i], ...o.imgs.filter((_, j) => j !== i)] }));
   const remove = (i) => setIt((o) => ({ ...o, imgs: o.imgs.filter((_, j) => j !== i) }));
@@ -42,10 +60,11 @@ function Editor({ init, cats, onSave, onCancel }) {
       <label>Fotos (la primera es la portada)</label>
       <input type="file" accept="image/*" multiple onChange={addPhotos} />
       {busy && <div className="note">Procesando fotos…</div>}
+      {err && <div className="note err" role="alert">{err}</div>}
       <div className="pics">
         {it.imgs.map((s, i) => (
-          <div className="pic" key={i}>
-            <img src={s} alt="" />
+          <div className="pic" key={i} title={isPending(s) ? 'Se subirá al guardar' : ''}>
+            <img src={imgUrl(s)} alt="" />
             <div className="b">
               <button disabled={!i} onClick={() => cover(i)}>{i ? 'Portada' : '★'}</button>
               <button onClick={() => remove(i)}>Quitar</button>
@@ -54,7 +73,7 @@ function Editor({ init, cats, onSave, onCancel }) {
         ))}
       </div>
       <div className="cta">
-        <button className="btn pk" disabled={!it.name.trim() || busy} onClick={() => onSave({ ...it, price: +it.price || 0, name: it.name.trim() })}>Guardar</button>
+        <button className="btn pk" disabled={!it.name.trim() || busy} onClick={submit}>{busy ? 'Guardando…' : 'Guardar'}</button>
         <button className="btn ghost" onClick={onCancel}>Cancelar</button>
       </div>
     </div>
@@ -73,6 +92,9 @@ export default function Admin({ data, save, error }) {
   const [editing, setEditing] = useState(null);
   const [del, setDel] = useState(null);
   const [cfg, setCfg] = useState(data.cfg);
+  // Borrador local de categorías: se edita sin llamar a la API y se envía con "Guardar categorías".
+  const [catDraft, setCatDraft] = useState(data.cats);
+  const [catErr, setCatErr] = useState('');
   const [msg, setMsg] = useState('');
   const flash = (t) => { setMsg(t); setTimeout(() => setMsg(''), 2500); };
   const field = (k) => ({ value: cfg[k], onChange: (e) => setCfg({ ...cfg, [k]: e.target.value }) });
@@ -91,7 +113,7 @@ export default function Admin({ data, save, error }) {
     setBusy(true); 
     try {
       const r = await authApi.login(f.username.toLowerCase(), f.password);
-      setToken(r.accessToken ?? r.token);
+      setSession(r); // guarda token y refreshToken
       setAuth(true);
     } catch (x) {
       setBad(true); 
@@ -117,13 +139,41 @@ export default function Admin({ data, save, error }) {
     );
   }
 
-  const saveItem = (x) => {
-    save({ ...data, items: items.some((i) => i.id === x.id) ? items.map((i) => (i.id === x.id ? x : i)) : [...items, x] });
+  const saveItem = async (x) => {
+    await save({ ...data, items: items.some((i) => i.id === x.id) ? items.map((i) => (i.id === x.id ? x : i)) : [...items, x] });
     setEditing(null);
   };
   const setImg = async (k, e) => {
-    const f = e.target.files[0]; if (!f) return;
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const bad = checkImage(f); if (bad) return flash(bad);
+    // Solo vista previa; se sube a la API al pulsar "Guardar ajustes".
     try { setCfg({ ...cfg, [k]: await resizeImage(f, 1200) }); } catch { flash('No se pudo leer la imagen.'); }
+  };
+  const saveCfg = async () => {
+    setBusy(true);
+    try {
+      const next = { ...cfg, heroImg: await uploadPending(cfg.heroImg), aboutImg: await uploadPending(cfg.aboutImg) };
+      await save({ ...data, cfg: next });
+      setCfg(next);
+      flash('Ajustes guardados.');
+    } catch (x) {
+      flash(x.message || 'No se pudieron guardar los ajustes.');
+    } finally { setBusy(false); }
+  };
+  const setCat = (id, k, val) => setCatDraft((d) => d.map((x) => (x.id === id ? { ...x, [k]: val } : x)));
+  const catsDirty = JSON.stringify(catDraft) !== JSON.stringify(cats);
+  const saveCats = async () => {
+    const bad = catDraft.map((c) => v.text('El nombre de la categoría', { max: 40 })(c.name) || v.emoji(c.emoji)).find(Boolean);
+    if (bad) return setCatErr(bad);
+    setCatErr(''); setBusy(true);
+    try {
+      const next = catDraft.map((c) => ({ ...c, name: clean(c.name), emoji: clean(c.emoji) }));
+      await save({ ...data, cats: next });
+      setCatDraft(next);
+      flash('Categorías guardadas.');
+    } catch (x) {
+      setCatErr(x.message || 'No se pudieron guardar las categorías.');
+    } finally { setBusy(false); }
   };
   const exportJson = () => {
     const a = document.createElement('a');
@@ -145,11 +195,11 @@ export default function Admin({ data, save, error }) {
     <div className="wrap adm">
       <div className="bar">
         <div><h1>Administrar catálogo</h1><span className="mut">{data.cfg.name}</span></div>
-        <div className="act"><a className="btn ghost sm" href="#inicio">Ver sitio</a><button className="btn ghost sm" onClick={() => setAuth(false)}>Salir</button></div>
+        <div className="act"><a className="btn ghost sm" href="#inicio">Ver sitio</a><button className="btn ghost sm" onClick={() => { clearSession(); setAuth(false); }}>Salir</button></div>
       </div>
       {error && <div className="note err">{error}</div>}
       {msg && <div className="note">{msg}</div>}
-      <div className="tabs">{tabs.map(([k, n]) => <button key={k} className={tab === k ? 'chip on' : 'chip'} onClick={() => { setTab(k); setEditing(null); }}>{n}</button>)}</div>
+      <div className="tabs">{tabs.map(([k, n]) => <button key={k} className={tab === k ? 'chip on' : 'chip'} onClick={() => { setTab(k); setEditing(null); if (k === 'cats') { setCatDraft(cats); setCatErr(''); } }}>{n}</button>)}</div>
 
       {tab === 'cat' && editing && <Editor init={editing} cats={cats} onSave={saveItem} onCancel={() => setEditing(null)} />}
       {tab === 'cat' && !editing && (
@@ -163,7 +213,7 @@ export default function Admin({ data, save, error }) {
                 <h3>{c.emoji} {c.name}</h3>
                 {list.length ? list.map((i) => (
                   <div className="li" key={i.id}>
-                    <div className="th">{i.imgs[0] ? <img src={i.imgs[0]} alt="" /> : c.emoji}</div>
+                    <div className="th">{i.imgs[0] ? <img src={imgUrl(i.imgs[0])} alt="" /> : c.emoji}</div>
                     <div className="t"><b>{i.name}</b><span>{money(i.price)} · {i.imgs.length} fotos</span></div>
                     <span className={i.active ? 'badge ok' : 'badge'}>{i.active ? 'Visible' : 'Oculto'}</span>
                     <div className="act">
@@ -191,14 +241,20 @@ export default function Admin({ data, save, error }) {
       {tab === 'cats' && (
         <div className="panel">
           <h3>Categorías</h3>
-          {cats.map((c) => (
+          {catDraft.map((c) => (
             <div className="li" key={c.id}>
-              <input className="emo" value={c.emoji} onChange={(e) => save({ ...data, cats: cats.map((x) => (x.id === c.id ? { ...x, emoji: e.target.value } : x)) })} />
-              <input value={c.name} onChange={(e) => save({ ...data, cats: cats.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)) })} />
-              <button className="btn ghost sm" disabled={items.some((i) => i.cat === c.id)} title="Solo se pueden eliminar categorías vacías" onClick={() => save({ ...data, cats: cats.filter((x) => x.id !== c.id) })}>Eliminar</button>
+              <input className="emo" value={c.emoji} onChange={(e) => setCat(c.id, 'emoji', e.target.value)} />
+              <input value={c.name} onChange={(e) => setCat(c.id, 'name', e.target.value)} />
+              <button className="btn ghost sm" disabled={items.some((i) => i.cat === c.id)} title="Solo se pueden eliminar categorías vacías" onClick={() => setCatDraft((d) => d.filter((x) => x.id !== c.id))}>Eliminar</button>
             </div>
           ))}
-          <div className="cta"><button className="btn pk sm" onClick={() => save({ ...data, cats: [...cats, { id: uid(), name: 'Nueva categoría', emoji: '🎉' }] })}>+ Agregar categoría</button></div>
+          {catErr && <div className="note err" role="alert">{catErr}</div>}
+          {catsDirty && !catErr && <div className="note">Tienes cambios sin guardar.</div>}
+          <div className="cta">
+            <button className="btn ghost sm" onClick={() => setCatDraft((d) => [...d, { id: uid(), name: 'Nueva categoría', emoji: '🎉' }])}>+ Agregar categoría</button>
+            <button className="btn pk sm" disabled={!catsDirty || busy} onClick={saveCats}>{busy ? 'Guardando…' : 'Guardar'}</button>
+            <button className="btn ghost sm" disabled={!catsDirty || busy} onClick={() => { setCatDraft(cats); setCatErr(''); }}>Descartar cambios</button>
+          </div>
         </div>
       )}
 
@@ -219,11 +275,11 @@ export default function Admin({ data, save, error }) {
           <label>Sobre la dueña</label><textarea {...field('ownerBio')} />
           <div className="fl">
             <div><label>Foto principal (portada)</label><input type="file" accept="image/*" onChange={(e) => setImg('heroImg', e)} />
-              {cfg.heroImg && <div className="pics"><div className="pic"><img src={cfg.heroImg} alt="" /><div className="b"><button onClick={() => setCfg({ ...cfg, heroImg: '' })}>Quitar</button></div></div></div>}</div>
+              {cfg.heroImg && <div className="pics"><div className="pic"><img src={imgUrl(cfg.heroImg)} alt="" /><div className="b"><button onClick={() => setCfg({ ...cfg, heroImg: '' })}>Quitar</button></div></div></div>}</div>
             <div><label>Foto de la dueña</label><input type="file" accept="image/*" onChange={(e) => setImg('aboutImg', e)} />
-              {cfg.aboutImg && <div className="pics"><div className="pic"><img src={cfg.aboutImg} alt="" /><div className="b"><button onClick={() => setCfg({ ...cfg, aboutImg: '' })}>Quitar</button></div></div></div>}</div>
+              {cfg.aboutImg && <div className="pics"><div className="pic"><img src={imgUrl(cfg.aboutImg)} alt="" /><div className="b"><button onClick={() => setCfg({ ...cfg, aboutImg: '' })}>Quitar</button></div></div></div>}</div>
           </div>
-          <div className="cta"><button className="btn pk" onClick={() => { save({ ...data, cfg }); flash('Ajustes guardados.'); }}>Guardar ajustes</button></div>
+          <div className="cta"><button className="btn pk" disabled={busy} onClick={saveCfg}>{busy ? 'Guardando…' : 'Guardar ajustes'}</button></div>
         </div>
       )}
 

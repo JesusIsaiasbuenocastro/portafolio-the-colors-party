@@ -1,12 +1,28 @@
 import { useEffect, useState } from 'react';
-import { money, waLink } from '../lib.js';
+
+/* Aparición al hacer scroll: agrega .in a cada .reveal cuando entra en pantalla.
+   `dep` vuelve a observar los elementos nuevos (p. ej. al cambiar el filtro del catálogo). */
+function useReveal(dep) {
+  useEffect(() => {
+    document.documentElement.classList.add('anim');
+    const els = document.querySelectorAll('.reveal:not(.in)');
+    if (!('IntersectionObserver' in window)) { els.forEach((el) => el.classList.add('in')); return; }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [dep]);
+}
+
+import { money, waLink, imgUrl } from '../lib.js';
 
 function Balloons() {
   const b = [[100, 105, 64, '#e879a9'], [190, 80, 58, '#a98ddb'], [240, 165, 60, '#f6c344'], [135, 195, 56, '#a9d6ee'], [60, 205, 44, '#f29bc0']];
   return (
     <svg viewBox="0 0 320 350" role="img" aria-label="Globos de colores">
       {b.map(([x, y, r, c], i) => (
-        <g key={i}>
+        <g key={i} className="bln" style={{ '--d': `${i * -1.3}s`, '--t': `${5 + (i % 3)}s` }}>
           <path d={`M${x} ${y + r * 1.15} Q${x - 10} ${y + r * 1.9} ${x + 6} 340`} stroke="#b9a9c9" fill="none" strokeWidth="2" />
           <ellipse cx={x} cy={y} rx={r * 0.86} ry={r} fill={c} />
           <ellipse cx={x - r * 0.3} cy={y - r * 0.35} rx={r * 0.16} ry={r * 0.28} fill="#fff" opacity=".45" />
@@ -30,11 +46,11 @@ function Flower({ color, children }) {
   );
 }
 
-function Card({ it, cat, cfg, open }) {
+function Card({ it, cat, cfg, open, i = 0 }) {
   return (
-    <article className="card">
+    <article className="card reveal" style={{ '--d': `${Math.min(i, 6) * 80}ms` }}>
       <button className="ph" onClick={() => open(it, 0)} aria-label={`Ver fotos de ${it.name}`}>
-        {it.imgs[0] ? <img src={it.imgs[0]} alt={it.name} loading="lazy" /> : <span className="em">{cat?.emoji || '🎈'}</span>}
+        {it.imgs[0] ? <img src={imgUrl(it.imgs[0])} alt={it.name} loading="lazy" /> : <span className="em">{cat?.emoji || '🎈'}</span>}
         {it.imgs.length > 1 && <i className="cnt">+{it.imgs.length - 1} fotos</i>}
       </button>
       <h3>{it.name}</h3>
@@ -61,6 +77,7 @@ export default function Site({ data }) {
   const open = (it, i) => it.imgs.length && setLb({ it, i });
   const socials = [['Instagram', cfg.ig], ['Facebook', cfg.fb], ['TikTok', cfg.tt]].filter((s) => s[1]);
   const colors = ['#f6b93b', '#a9d6ee', '#e879a9', '#a98ddb'];
+  useReveal(filter);
 
   useEffect(() => {
     if (!lb) return;
@@ -88,17 +105,25 @@ export default function Site({ data }) {
 
       <section className="hero" id="inicio">
         <div className="wrap hero-grid">
-          <div>
+          <div className="hero-txt">
             <p className="tag">{cfg.tag}</p>
             <h1>¡Haz que tus fiestas sean un éxito!</h1>
             <a className="btn blue" target="_blank" rel="noopener noreferrer" href={quote}>Cotizar ahora</a>
           </div>
-          <div className="art">{cfg.heroImg ? <img src={cfg.heroImg} alt="Decoración de Decolors Party" /> : <Balloons />}</div>
+          {/* La imagen principal se muestra completa (contain); detrás va una copia desenfocada que rellena el marco. */}
+          <div className={cfg.heroImg ? 'art has-img' : 'art'}>
+            {cfg.heroImg ? (
+              <>
+                <img className="bg" src={imgUrl(cfg.heroImg)} alt="" aria-hidden="true" />
+                <img className="main" src={imgUrl(cfg.heroImg)} alt={`Decoración de ${cfg.name}`} />
+              </>
+            ) : <Balloons />}
+          </div>
         </div>
       </section>
 
       <section className="band pink squig">
-        <div className="wrap narrow">
+        <div className="wrap narrow reveal">
           <h2>Bienvenidos a {cfg.name}</h2>
           <p>Somos tu aliado para convertir cada celebración en un recuerdo: cumpleaños, baby showers, graduaciones, bodas y XV años. Cuéntanos tu idea y diseñamos una decoración que se ve increíble en las fotos y en persona.</p>
         </div>
@@ -106,23 +131,23 @@ export default function Site({ data }) {
 
       <section className="band purple" id="nosotros">
         <div className="wrap about">
-          <div>
+          <div className="reveal">
             <p className="tag light">Dueña y diseñadora principal</p>
             <h2>Soy {cfg.owner}</h2>
             <p>{cfg.ownerBio}</p>
             <a className="btn blue" href="#contacto">Conoce más</a>
           </div>
-          <div className="circle">{cfg.aboutImg ? <img src={cfg.aboutImg} alt={cfg.owner} /> : <Balloons />}</div>
+          <div className="circle reveal zoom" style={{ '--d': '150ms' }}>{cfg.aboutImg ? <img src={imgUrl(cfg.aboutImg)} alt={cfg.owner} /> : <Balloons />}</div>
         </div>
       </section>
       <div className="scallop purple-s" aria-hidden="true" />
 
       <section className="band cream">
         <div className="wrap">
-          <h2 className="pk center">Por qué elegirnos</h2>
+          <h2 className="pk center reveal">Por qué elegirnos</h2>
           <div className="why">
             {why.map((w, i) => (
-              <div className="w" key={i}><Flower color={colors[i % 4]}>{w.e}</Flower><p>{w.t}</p></div>
+              <div className="w reveal" key={i} style={{ '--d': `${i * 120}ms` }}><Flower color={colors[i % 4]}>{w.e}</Flower><p>{w.t}</p></div>
             ))}
           </div>
         </div>
@@ -130,7 +155,7 @@ export default function Site({ data }) {
 
       <section className="band blue" id="catalogo">
         <div className="wrap">
-          <h2 className="center">Nuestro catálogo</h2>
+          <h2 className="center reveal">Nuestro catálogo</h2>
           <div className="chips">
             <button className={filter === 'all' ? 'chip on' : 'chip'} onClick={() => setFilter('all')}>Todo</button>
             {cats.map((c) => (
@@ -138,16 +163,16 @@ export default function Site({ data }) {
             ))}
           </div>
           {groups.length ? groups.map(({ c, list }) => (
-            <div className="grp" key={c.id}>
-              <h3 className="gh">{c.emoji} {c.name}</h3>
-              <div className="grid">{list.map((it) => <Card key={it.id} it={it} cat={c} cfg={cfg} open={open} />)}</div>
+            <div className="grp" key={`${filter}-${c.id}`}>
+              <h3 className="gh reveal">{c.emoji} {c.name}</h3>
+              <div className="grid">{list.map((it, i) => <Card key={it.id} it={it} i={i} cat={c} cfg={cfg} open={open} />)}</div>
             </div>
           )) : <p className="center">Pronto agregaremos paquetes en esta categoría.</p>}
         </div>
       </section>
 
       <section className="band cream" id="contacto">
-        <div className="wrap narrow center">
+        <div className="wrap narrow center reveal">
           <h2 className="pk">¿Listo para tu celebración?</h2>
           <p>Cuéntanos la fecha, el tema y cuántos invitados esperas. Te enviamos una cotización sin compromiso.</p>
           <a className="btn wa" target="_blank" rel="noopener noreferrer" href={quote}>Escribir por WhatsApp</a>
@@ -174,7 +199,7 @@ export default function Site({ data }) {
             </>
           )}
           <figure onClick={(e) => e.stopPropagation()}>
-            <img src={lb.it.imgs[lb.i]} alt={lb.it.name} />
+            <img key={lb.i} src={imgUrl(lb.it.imgs[lb.i])} alt={lb.it.name} />
             <figcaption><b>{lb.it.name}</b> · Desde {money(lb.it.price)} · {lb.i + 1}/{lb.it.imgs.length}</figcaption>
           </figure>
         </div>
