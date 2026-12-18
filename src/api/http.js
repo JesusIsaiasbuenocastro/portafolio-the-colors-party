@@ -13,6 +13,17 @@ export const setSession = (r) => {
 };
 export const clearSession = () => { token = null; refreshToken = null; };
 
+/* Datos de la cuenta logueada, leídos del JWT (no se valida la firma: solo para la UI).
+   { sub: username, uid: id del usuario, tid: id del tenant, role: 'ADMIN' | 'USER' } */
+export const getClaims = () => {
+  if (!token) return null;
+  try {
+    const b64 = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(atob(b64).split('').map((c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`).join(''));
+    return JSON.parse(json);
+  } catch { return null; }
+};
+
 export class ApiError extends Error {
   constructor(status, message, fields = {}) { 
     super(message); 
@@ -92,7 +103,9 @@ async function request(path, { method = 'GET', body, retry = true } = {}) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ApiError(res.status, Object.values(data.errors), toFields(data));
+    // Si la API trae errores por campo se unen en el mensaje; si no (401, 500, sin cuerpo…) se usa detail/message.
+    const fieldMsgs = data?.errors && typeof data.errors === 'object' ? Object.values(data.errors).join(' ') : '';
+    throw new ApiError(res.status, fieldMsgs || data?.detail || data?.message || data?.title || `Error ${res.status}`, toFields(data));
   }
   return data;
 }

@@ -97,6 +97,30 @@ textarea{min-height:90px;resize:vertical}.emo{width:70px;flex:none}
   .art{aspect-ratio:1/.8}
 }
 
+/* ───────── Carga / no encontrado / mantenimiento ───────── */
+.boot{min-height:100vh;display:grid;place-content:center;justify-items:center;gap:14px;color:var(--mut);font-weight:500}
+.spinner{width:42px;height:42px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--pink);animation:spin .9s linear infinite}
+.oops{min-height:100vh;display:grid;place-items:center;padding:28px 18px;background:radial-gradient(circle at 15% 20%,#fde7f0 0,transparent 40%),radial-gradient(circle at 85% 80%,#dbeefa 0,transparent 45%),var(--cream)}
+.oops-card{max-width:520px;text-align:center;animation:fadeUp .8s cubic-bezier(.2,.7,.2,1) both}
+.oops-art{display:block;margin:0 auto;width:min(70vw,260px);height:auto}
+.oops-code{display:table;margin:6px auto 10px;padding:4px 16px;border-radius:99px;background:var(--pink);color:#fff;font:600 .78rem Montserrat,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.oops h1{color:var(--pink);font-size:clamp(1.8rem,5vw,2.6rem);margin-bottom:12px}
+.oops-text{color:var(--mut);max-width:42ch;margin:0 auto}
+.center-cta{justify-content:center}
+.gear{animation:spin 4s linear infinite;transform-box:fill-box;transform-origin:center}
+
+/* ───────── Admin: campos, tabla de usuarios, mi cuenta ───────── */
+.field .err{color:#c22d3d;font-size:.78rem;margin:4px 0 0}.field .hint{color:var(--mut);font-size:.78rem;margin:4px 0 0}
+input[aria-invalid="true"],select[aria-invalid="true"]{border-color:#d93a4a}
+.tbl-wrap{overflow-x:auto;margin-top:12px}
+.tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+.tbl th{text-align:left;font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+.tbl td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:hover td{background:#fdf9f3}.tbl tr.me td{background:#fdf1f6}
+.tbl .r{text-align:right;white-space:nowrap}
+.badge.adm{background:#ece4fb;color:#5b3fa0}
+.split{display:grid;grid-template-columns:1fr;gap:16px}
+
 /* ───────── Animaciones del sitio ───────── */
 @keyframes fadeUp{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
 @keyframes popIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}

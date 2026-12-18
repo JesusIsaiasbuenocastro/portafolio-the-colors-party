@@ -53,19 +53,21 @@ export const SEED = {
 
 // Obtener configuración desde Spring Boot
 const load = async (signal) => {
-  const response = await fetch(`${API_URL}/api/v1/public/sites/${TENANT_CODE}`, {
-    method: 'GET',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    signal
-  });
-
-
-  if (!response.ok) {
-    throw new Error(`Error al obtener configuración: ${response.status}`);
+  let response;
+  try {
+    response = await fetch(`${API_URL}/api/v1/public/sites/${TENANT_CODE}`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+    });
+  } catch (err) {
+    if (err.name === 'AbortError') throw err;
+    // Sin conexión o API apagada → status 0 (página de mantenimiento).
+    throw Object.assign(new Error('No se pudo conectar con el servidor.'), { status: 0 });
   }
-
+  if (!response.ok) {
+    throw Object.assign(new Error(`Error al obtener configuración: ${response.status}`), { status: response.status });
+  }
   return await response.json();
 };
 
@@ -108,26 +110,19 @@ export function useStore() {
   const dataRef = useRef(null);
   const setData = (d) => { dataRef.current = d; setDataState(d); };
 
-  // Cargar configuración al iniciar
+  // Error de carga inicial: { status, message }. status 404 = sitio no encontrado; 0/5xx = mantenimiento.
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => { setLoadError(null); setAttempt((n) => n + 1); }, []);
+
+  // Cargar configuración al iniciar (y cada vez que se llama reload()).
   useEffect(() => {
     const controller = new AbortController();
-
-    const fetchData = async () => {
-      try {
-        const result = await load(controller.signal);
-        setData(result);
-        setError('');
-      } catch (err) {
-        if (err.name !== 'AbortError') {
-          setError(err.message);
-        }
-      }
-    };
-
-    fetchData();
-
+    load(controller.signal)
+      .then((result) => { setData(result); setError(''); setLoadError(null); })
+      .catch((err) => { if (err.name !== 'AbortError') setLoadError({ status: err.status ?? 0, message: err.message }); });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   // Guardar configuración.
   // PUT reemplaza todo el recurso: se envía SIEMPRE el JSON completo.
@@ -147,7 +142,7 @@ export function useStore() {
     }
   }, []);
 
-  return [data, save, error];
+  return [data, save, error, loadError, reload];
 }
 
 

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useStore } from './lib.js';
 import Site from './components/Site.jsx';
 import Admin from './components/Admin.jsx';
+import Unavailable from './components/Unavailable.jsx';
 
 export default function App() {
-  const [data, save, error] = useStore();
+  const [data, save, error, loadError, reload] = useStore();
   const [hash, setHash] = useState(location.hash);
 
   useEffect(() => {
@@ -13,10 +14,9 @@ export default function App() {
     return () => removeEventListener('hashchange', onHash);
   }, []);
 
-   if (!data) {
-    return error
-      ? <p>Error al cargar: {error}</p>
-      : <p>Cargando configuración...</p>;
+  if (!data) {
+    if (loadError) return <Unavailable status={loadError.status} onRetry={reload} />;
+    return <div className="boot" role="status"><span className="spinner" aria-hidden="true" />Cargando…</div>;
   }
 
   return hash === '#admin'

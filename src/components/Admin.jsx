@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { SEED, money, uid, resizeImage, uploadPending, isPending, imgUrl } from '../lib.js';
 import { authApi } from '../api/index.js';
-import { setSession, clearSession } from '../api/http.js';
+import { setSession, clearSession, getClaims } from '../api/http.js';
 import { v, collect, hasErrors, clean, checkImage } from '../utils/Validator.js';
 import Field, { a11y } from './admin/Field.jsx';
+import Users from './admin/Users.jsx';
+import Account from './admin/Account.jsx';
 
 function Editor({ init, cats, onSave, onCancel }) {
   const [it, setIt] = useState(init);
@@ -190,7 +192,9 @@ export default function Admin({ data, save, error }) {
     };
     r.readAsText(f); e.target.value = '';
   };
-  const tabs = [['cat', 'Catálogo'], ['cats', 'Categorías'], ['cfg', 'Ajustes'], ['bk', 'Respaldo'],['users', 'Usuarios']];
+  const isAdmin = getClaims()?.role === 'ADMIN';
+  const tabs = [['cat', 'Catálogo'], ['cats', 'Categorías'], ['cfg', 'Ajustes'], ['bk', 'Respaldo'],
+    ...(isAdmin ? ['users', 'Usuarios'] : []), ...(isAdmin ? ['me', 'Mi cuenta'] : [])  ];
 
   return (
     <div className="wrap adm">
@@ -295,19 +299,8 @@ export default function Admin({ data, save, error }) {
         </div>
       )}
 
-       {tab === 'users' && (
-        <div className="panel">
-          <h3>Usuarios</h3>
-          <p className="mut">Alta de usuarios</p>
-          <div className="fl">
-            <div><label>Nombre Completo* </label><input {...field('fullname')} /></div>
-            <div><label>Usuario * </label><input {...field('user')} /></div>
-            <div><label>Password * </label><input {...field('password')} /></div>
-            <div><label>Email</label><input {...field('email')} /></div>
-          </div>
-          
-        </div>
-      )}
+      {tab === 'users' && isAdmin && <Users />}
+      {tab === 'me' && <Account />}
     </div>
   );
 }

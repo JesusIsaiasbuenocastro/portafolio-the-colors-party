@@ -1,7 +1,18 @@
 import { http } from './http.js';
+const TENANT_CODE = import.meta.env.VITE_TENANT;
+
 
 export const authApi = {
   login: (username, password) => http.post('/api/v1/auth/login', { username, password }), // → { accessToken }
   register: (u) => http.post('/api/v1/auth/register', u),                            // { name, email, password, role }
   logout: () => http.post('/api/v1/auth/logout'),
+};
+
+// Lista de usuarios: acepta un arreglo o una página de Spring ({ content: [...] }).
+const asList = (r) => (Array.isArray(r) ? r : r?.content ?? r?.items ?? r?.data ?? []);
+
+export const usersApi = {
+  list: async () => asList(await http.get(`/api/v1/users?tenantCode=${TENANT_CODE}`)),
+  create: (u) => http.post('/api/v1/users', u),          // { username, password, email, fullName, tenantId, role }
+  update: (id, u) => http.patch(`/api/v1/users/${id}`, u), // { username, password?, email, fullName, role }
 };
