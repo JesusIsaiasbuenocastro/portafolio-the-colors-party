@@ -1,4 +1,5 @@
 const BASE = import.meta.env.VITE_API_URL || '';
+const TENANT_CODE = import.meta.env.VITE_TENANT;
 // Los tokens viven solo en memoria (no en localStorage): al recargar la página hay que volver a entrar.
 let token = null;        // JWT de acceso (campo "token" del login/refresh)
 let refreshToken = null; // refresh token opaco (campo "refreshToken"); el backend lo rota en cada refresh
@@ -74,6 +75,8 @@ async function refreshAccessToken() {
 }
 
 const NO_REFRESH = ['/api/v1/auth/login', '/api/v1/auth/register', REFRESH_PATH];
+const LOGIN_API = ['/api/v1/auth/login'];
+
 
 async function request(path, { method = 'GET', body, retry = true } = {}) {
   const isFormData = body instanceof FormData;
@@ -81,6 +84,7 @@ async function request(path, { method = 'GET', body, retry = true } = {}) {
   const headers = {
     ...(isFormData || body === undefined ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(LOGIN_API.some((p) => path.startsWith(p)) ? {'X-Tenant-Code' : TENANT_CODE } : {})
   };
 
   let res;

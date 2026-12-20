@@ -193,8 +193,9 @@ export default function Admin({ data, save, error }) {
     r.readAsText(f); e.target.value = '';
   };
   const isAdmin = getClaims()?.role === 'ADMIN';
+
   const tabs = [['cat', 'Catálogo'], ['cats', 'Categorías'], ['cfg', 'Ajustes'], ['bk', 'Respaldo'],
-    ...(isAdmin ? ['users', 'Usuarios'] : []), ...(isAdmin ? ['me', 'Mi cuenta'] : [])  ];
+    isAdmin ? ['users', 'Usuarios'] : [], isAdmin ? ['me', 'Mi cuenta'] : []  ];
 
   return (
     <div className="wrap adm">
