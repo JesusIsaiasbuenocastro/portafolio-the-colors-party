@@ -119,6 +119,27 @@ input[aria-invalid="true"],select[aria-invalid="true"]{border-color:#d93a4a}
 .tbl tr:hover td{background:#fdf9f3}.tbl tr.me td{background:#fdf1f6}
 .tbl .r{text-align:right;white-space:nowrap}
 .badge.adm{background:#ece4fb;color:#5b3fa0}
+.tbl .act{flex-wrap:nowrap}.tbl tr.off td:not(:last-child){opacity:.6}
+.btn.ghost.del{color:#c22d3d}
+.pager{align-items:center;justify-content:center}
+.hi-row{align-items:center}.hi{background:#fff;border:1px solid var(--line);border-radius:99px;padding:5px 14px;font-size:.85rem}.hi b{color:var(--pinkd)}
+input:disabled,select:disabled{opacity:.6;cursor:not-allowed}
+/* Pantallas angostas: cada usuario es una tarjeta, para que las acciones siempre se vean */
+@media(max-width:900px){
+  .tbl thead{display:none}.tbl,.tbl tbody{display:block}
+  .tbl tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:14px 12px;border-bottom:1px solid var(--line)}
+  .tbl tr.me{background:#fdf1f6;border-radius:12px}
+  .tbl td,.tbl tr:hover td,.tbl tr.me td{padding:0;border:0;background:none;overflow-wrap:anywhere}
+  .tbl td:first-child{flex-basis:100%;font-weight:600}
+  .tbl td.r{flex-basis:100%;margin-top:8px}.tbl .act{justify-content:flex-start;flex-wrap:wrap}
+}
+/* Modal */
+.modal{width:min(600px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow-y:auto;border:0;border-radius:24px;padding:22px 24px 24px;background:#fff;color:var(--ink);box-shadow:0 24px 60px rgba(30,18,44,.35)}
+.modal[open]{animation:popIn .25s cubic-bezier(.2,.7,.2,1)}
+.modal::backdrop{background:rgba(30,18,44,.55)}
+.modal-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.modal-h h3{color:var(--pink);font-size:1.4rem}
+.modal-x{width:36px;height:36px;flex:none;border:0;border-radius:50%;background:var(--cream);color:var(--ink);cursor:pointer}
+.modal-f{justify-content:flex-end}
 .split{display:grid;grid-template-columns:1fr;gap:16px}
 
 /* ───────── Animaciones del sitio ───────── */

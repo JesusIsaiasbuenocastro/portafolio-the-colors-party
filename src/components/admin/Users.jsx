@@ -1,130 +1,117 @@
 import { useEffect, useState } from 'react';
 import { usersApi } from '../../api/index.js';
 import { getClaims } from '../../api/http.js';
-import { v, collect, hasErrors, clean } from '../../utils/Validator.js';
-import Field, { a11y } from './Field.jsx';
+import Modal from './Modal.jsx';
+import UserForm, { ROLES } from './UserForm.jsx';
 
-const EMPTY = { fullName: '', username: '', email: '', password: '', role: 'USER' };
-const ROLES = [['USER', 'Usuario'], ['ADMIN', 'Administrador']];
 const roleName = (r) => ROLES.find(([k]) => k === r)?.[1] ?? r;
 
-/* Pestaña "Usuarios": alta (POST /api/v1/users), tabla (GET /api/v1/users)
-   y edición (PATCH /api/v1/users/{id}) de los usuarios de este tenant. */
+/* Pestaña "Usuarios": tabla paginada de los usuarios del tenant.
+   Alta y edición en modal (UserForm), inhabilitar/habilitar (PATCH enabled) y eliminar (DELETE). */
 export default function Users() {
   const me = getClaims();
-  const [list, setList] = useState([]);
+  const [res, setRes] = useState(null); // página actual: { content, page, totalPages, totalElements }
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadErr, setLoadErr] = useState('');
-  const [f, setF] = useState(EMPTY);
-  const [editId, setEditId] = useState(null); // null = alta; id = edición
-  const [submitted, setSubmitted] = useState(false);
-  const [serverErrs, setServerErrs] = useState({});
-  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState(null); // null = cerrado; {} = alta; { user } = edición
+  const [del, setDel] = useState(null);   // usuario por eliminar
+  const [delErr, setDelErr] = useState('');
+  const [busyId, setBusyId] = useState(null);
   const [msg, setMsg] = useState({ t: '', err: false });
+  const list = res?.content ?? [];
 
-  const fetchList = async () => {
-    setLoading(true); setLoadErr('');
-    try { setList(await usersApi.list()); }
-    catch (x) { setLoadErr(x.message); }
+  const fetchPage = async (p = page) => {
+    setLoading(true);
+    try { setRes(await usersApi.page(p)); }
+    catch (x) { setMsg({ t: x.message, err: true }); }
     finally { setLoading(false); }
   };
-  useEffect(() => { fetchList(); }, []);
+  useEffect(() => { fetchPage(page); }, [page]);
 
-  const check = () => collect({
-    fullName: v.text('El nombre completo', { min: 2, max: 100 })(f.fullName),
-    username: v.username(f.username),
-    email: v.email(f.email),
-    // En edición la contraseña es opcional: vacía = no se cambia.
-    password: editId && !f.password ? '' : v.password(f.password),
-    role: v.select('un rol')(f.role),
-  });
-  const errs = { ...(submitted ? check() : {}), ...serverErrs };
-  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setServerErrs(({ [k]: _, ...rest }) => rest); };
+  const saved = (t) => { setForm(null); setMsg({ t }); fetchPage(); };
 
-  const reset = () => { setF(EMPTY); setEditId(null); setSubmitted(false); setServerErrs({}); };
-  const startEdit = (u) => {
-    setF({ fullName: u.fullName ?? '', username: u.username ?? '', email: u.email ?? '', password: '', role: u.role ?? 'USER' });
-    setEditId(u.id); setSubmitted(false); setServerErrs({}); setMsg({ t: '' });
-    scrollTo({ top: 0, behavior: 'smooth' });
+  const toggle = async (u) => {
+    setBusyId(u.id); setMsg({ t: '' });
+    try {
+      await usersApi.update(u.id, { enabled: !u.enabled });
+      setMsg({ t: `${u.username} quedó ${u.enabled ? 'inhabilitado' : 'habilitado'}.` });
+      await fetchPage();
+    } catch (x) { setMsg({ t: x.message, err: true }); }
+    finally { setBusyId(null); }
   };
 
-  const submit = async (e) => {
-    e.preventDefault();
-    setSubmitted(true); setMsg({ t: '' });
-    if (hasErrors(check())) return;
-    const body = {
-      username: clean(f.username).toLowerCase(),
-      email: clean(f.email).toLowerCase(),
-      fullName: clean(f.fullName),
-      role: f.role,
-      ...(f.password ? { password: f.password } : {}),
-    };
-    setBusy(true);
+  const remove = async () => {
+    setBusyId(del.id); setDelErr(''); setMsg({ t: '' });
     try {
-      if (editId) await usersApi.update(editId, body);
-      else await usersApi.create({ ...body, tenantId: me?.tid });
-      setMsg({ t: editId ? 'Usuario actualizado.' : 'Usuario creado.' });
-      reset();
-      fetchList();
-    } catch (x) {
-      setServerErrs(x.fields || {});
-      setMsg({ t: x.status === 409 ? 'Ese usuario o correo ya existe.' : x.message, err: true });
-    } finally { setBusy(false); }
+      await usersApi.remove(del.id);
+      setMsg({ t: `${del.username} fue eliminado.` });
+      setDel(null);
+      // Si era el último de la página, regresa a la anterior.
+      if (list.length === 1 && page > 0) setPage(page - 1); else await fetchPage();
+    } catch (x) { setDelErr(x.message); }
+    finally { setBusyId(null); }
   };
 
   return (
-    <div className="split">
-      <form className="panel" onSubmit={submit} noValidate>
-        <h3>{editId ? 'Editar usuario' : 'Alta de usuario'}</h3>
-        <p className="mut">{editId ? 'Deja la contraseña vacía para conservar la actual.' : 'El usuario quedará registrado en este negocio.'}</p>
-        <div className="fl">
-          <Field id="u-name" label="Nombre completo *" error={errs.fullName}>
-            <input {...a11y('u-name', errs.fullName)} autoComplete="off" value={f.fullName} onChange={set('fullName')} />
-          </Field>
-          <Field id="u-user" label="Usuario *" error={errs.username}>
-            <input {...a11y('u-user', errs.username)} autoComplete="off" value={f.username} onChange={set('username')} />
-          </Field>
-          <Field id="u-mail" label="Correo *" error={errs.email}>
-            <input {...a11y('u-mail', errs.email)} type="email" autoComplete="off" value={f.email} onChange={set('email')} />
-          </Field>
-          <Field id="u-role" label="Rol *" error={errs.role}>
-            <select {...a11y('u-role', errs.role)} value={f.role} onChange={set('role')}>
-              {ROLES.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
-            </select>
-          </Field>
-          <Field id="u-pass" label={editId ? 'Nueva contraseña' : 'Contraseña *'} error={errs.password} hint="Mínimo 8 caracteres, con letras y números.">
-            <input {...a11y('u-pass', errs.password)} type="password" autoComplete="new-password" value={f.password} onChange={set('password')} />
-          </Field>
-        </div>
-        {msg.t && <div className={msg.err ? 'note err' : 'note'} role={msg.err ? 'alert' : 'status'}>{msg.t}</div>}
-        <div className="cta">
-          <button className="btn pk" type="submit" disabled={busy}>{busy ? 'Guardando…' : editId ? 'Guardar cambios' : 'Crear usuario'}</button>
-          {editId && <button className="btn ghost" type="button" onClick={reset}>Cancelar</button>}
-        </div>
-      </form>
-
-      <div className="panel">
-        <div className="bar"><h3>Usuarios registrados</h3><button className="btn ghost sm" onClick={fetchList} disabled={loading}>Actualizar</button></div>
-        {loadErr && <div className="note err" role="alert">{loadErr}</div>}
-        {loading ? <p className="mut">Cargando usuarios…</p> : !list.length ? <p className="mut">Aún no hay usuarios.</p> : (
-          <div className="tbl-wrap">
+    <div className="panel">
+      <div className="bar">
+        <h3>Usuarios{res && <span className="mut"> ({res.totalElements ?? list.length})</span>}</h3>
+        <button className="btn pk sm" onClick={() => { setMsg({ t: '' }); setForm({}); }}>+ Nuevo usuario</button>
+      </div>
+      {msg.t && <div className={msg.err ? 'note err' : 'note'} role={msg.err ? 'alert' : 'status'}>{msg.t}</div>}
+      {!res ? (loading ? <p className="mut">Cargando usuarios…</p> : <button className="btn ghost sm" onClick={() => { setMsg({ t: '' }); fetchPage(); }}>Reintentar</button>)
+        : !list.length ? <p className="mut">Aún no hay usuarios.</p> : (
+          <div className="tbl-wrap" aria-busy={loading}>
             <table className="tbl">
-              <thead><tr><th>Nombre</th><th>Usuario</th><th>Correo</th><th>Rol</th><th className="r">Acciones</th></tr></thead>
+              <thead><tr><th>Nombre</th><th>Usuario</th><th>Correo</th><th>Rol</th><th>Estado</th><th className="r">Acciones</th></tr></thead>
               <tbody>
-                {list.map((u) => (
-                  <tr key={u.id} className={u.id === me?.uid ? 'me' : ''}>
-                    <td>{u.fullName}{u.id === me?.uid && <span className="mut"> (tú)</span>}</td>
-                    <td>{u.username}</td>
-                    <td>{u.email}</td>
-                    <td><span className={u.role === 'ADMIN' ? 'badge adm' : 'badge'}>{roleName(u.role)}</span></td>
-                    <td className="r"><button className="btn ghost sm" onClick={() => startEdit(u)}>Editar</button></td>
-                  </tr>
-                ))}
+                {list.map((u) => {
+                  const isMe = u.id === me?.uid;
+                  return (
+                    <tr key={u.id} className={`${isMe ? 'me' : ''}${u.enabled ? '' : ' off'}`}>
+                      <td>{u.fullName}{isMe && <span className="mut"> (tú)</span>}</td>
+                      <td>{u.username}</td>
+                      <td>{u.email}</td>
+                      <td><span className={u.role === 'ADMIN' ? 'badge adm' : 'badge'}>{roleName(u.role)}</span></td>
+                      <td><span className={u.enabled ? 'badge ok' : 'badge'}>{u.enabled ? 'Activo' : 'Inhabilitado'}</span></td>
+                      <td className="r">
+                        <div className="act">
+                          <button className="btn ghost sm" disabled={busyId === u.id} onClick={() => { setMsg({ t: '' }); setForm({ user: u }); }}>Editar</button>
+                          {/* Nadie puede inhabilitar ni eliminar su propia cuenta: se quedaría sin acceso. */}
+                          {!isMe && (
+                            <>
+                              <button className="btn ghost sm" disabled={busyId === u.id} onClick={() => toggle(u)}>{u.enabled ? 'Inhabilitar' : 'Habilitar'}</button>
+                              <button className="btn ghost sm del" disabled={busyId === u.id} onClick={() => { setDelErr(''); setDel(u); }}>Eliminar</button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+      {res?.totalPages > 1 && (
+        <div className="cta pager">
+          <button className="btn ghost sm" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Anterior</button>
+          <span className="mut">Página {page + 1} de {res.totalPages}</span>
+          <button className="btn ghost sm" disabled={page + 1 >= res.totalPages || loading} onClick={() => setPage(page + 1)}>Siguiente</button>
+        </div>
+      )}
+
+      {form && <UserForm user={form.user} isMe={!!form.user && form.user.id === me?.uid} onClose={() => setForm(null)} onSaved={saved} />}
+      {del && (
+        <Modal title="Eliminar usuario" onClose={() => setDel(null)} locked={busyId === del.id}>
+          <p>¿Eliminar a <b>{del.fullName || del.username}</b> ({del.username})? Si solo quieres quitarle el acceso por un tiempo, usa “Inhabilitar”.</p>
+          {delErr && <div className="note err" role="alert">{delErr}</div>}
+          <div className="cta modal-f">
+            <button className="btn ghost" disabled={busyId === del.id} onClick={() => setDel(null)}>Cancelar</button>
+            <button className="btn dg" disabled={busyId === del.id} onClick={remove}>{busyId === del.id ? 'Eliminando…' : 'Eliminar'}</button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

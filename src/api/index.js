@@ -13,6 +13,9 @@ const asList = (r) => (Array.isArray(r) ? r : r?.content ?? r?.items ?? r?.data 
 
 export const usersApi = {
   list: async () => asList(await http.get(`/api/v1/users?tenantCode=${TENANT_CODE}`)),
+  // Página completa de la API: { content, page, size, totalElements, totalPages }
+  page: (n = 0) => http.get(`/api/v1/users?tenantCode=${TENANT_CODE}&page=${n}`),
   create: (u) => http.post('/api/v1/users', u),          // { username, password, email, fullName, tenantId, role }
-  update: (id, u) => http.patch(`/api/v1/users/${id}`, u), // { username, password?, email, fullName, role }
+  update: (id, u) => http.patch(`/api/v1/users/${id}`, u), // { password?, email?, fullName?, role?, enabled? }
+  remove: (id) => http.del(`/api/v1/users/${id}`),
 };

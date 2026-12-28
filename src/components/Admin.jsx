@@ -88,6 +88,7 @@ function Editor({ init, cats, onSave, onCancel }) {
 export default function Admin({ data, save, error }) {
   const { cats, items } = data;
   const [auth, setAuth] = useState(false);
+  const [username, setUsername] = useState(''); // cuenta logueada, para el saludo
   const [submitted, setSubmitted] = useState(false);
   const [f, setF] = useState({ username: '', password: '' });
   const [bad, setBad] = useState(false);
@@ -117,6 +118,7 @@ export default function Admin({ data, save, error }) {
     try {
       const r = await authApi.login(f.username.toLowerCase(), f.password);
       setSession(r); // guarda token y refreshToken
+      setUsername(r.user?.username ?? getClaims()?.sub ?? '');
       setAuth(true);
     } catch (x) {
       setBad(true); 
@@ -201,7 +203,7 @@ export default function Admin({ data, save, error }) {
     <div className="wrap adm">
       <div className="bar">
         <div><h1>Administrar catálogo</h1><span className="mut">{data.cfg.name}</span></div>
-        <div className="act"><a className="btn ghost sm" href="#inicio">Ver sitio</a><button className="btn ghost sm" onClick={() => { clearSession(); setAuth(false); }}>Salir</button></div>
+        <div className="act hi-row">{username && <span className="hi">Hola, <b>{username}</b></span>}<a className="btn ghost sm" href="#inicio">Ver sitio</a><button className="btn ghost sm" onClick={() => { clearSession(); setAuth(false); }}>Salir</button></div>
       </div>
       {error && <div className="note err">{error}</div>}
       {msg && <div className="note">{msg}</div>}
