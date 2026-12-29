@@ -5,7 +5,7 @@ const TENANT_CODE = import.meta.env.VITE_TENANT;
 export const authApi = {
   login: (username, password) => http.post('/api/v1/auth/login', { username, password }), // → { accessToken }
   register: (u) => http.post('/api/v1/auth/register', u),                            // { name, email, password, role }
-  logout: () => http.post('/api/v1/auth/logout'),
+  logout: (refreshToken) => http.post('/api/v1/auth/logout', { refreshToken }), // invalida el refresh token en el servidor
 };
 
 // Lista de usuarios: acepta un arreglo o una página de Spring ({ content: [...] }).

@@ -1,8 +1,14 @@
 const BASE = import.meta.env.VITE_API_URL || '';
 const TENANT_CODE = import.meta.env.VITE_TENANT;
-// Los tokens viven solo en memoria (no en localStorage): al recargar la página hay que volver a entrar.
+// El JWT vive solo en memoria. El refresh token se guarda además en sessionStorage para recuperar la sesión
+// al recargar; el navegador lo borra al cerrar la pestaña. (Un XSS podría leerlo: lo ideal a futuro es una cookie HttpOnly.)
+const RT_KEY = `rt:${TENANT_CODE}`;
+const storage = {
+  get: () => { try { return sessionStorage.getItem(RT_KEY); } catch { return null; } },
+  set: (t) => { try { if (t) sessionStorage.setItem(RT_KEY, t); else sessionStorage.removeItem(RT_KEY); } catch { /* almacenamiento bloqueado: queda solo en memoria */ } },
+};
 let token = null;        // JWT de acceso (campo "token" del login/refresh)
-let refreshToken = null; // refresh token opaco (campo "refreshToken"); el backend lo rota en cada refresh
+let refreshToken = storage.get(); // refresh token opaco (campo "refreshToken"); el backend lo rota en cada refresh
 export const setToken = (t) => { token = t || null; };
 export const getToken = () => token;
 
@@ -11,8 +17,10 @@ export const getToken = () => token;
 export const setSession = (r) => {
   token = r?.token ?? r?.accessToken ?? null;
   refreshToken = r?.refreshToken ?? null;
+  storage.set(refreshToken);
 };
-export const clearSession = () => { token = null; refreshToken = null; };
+export const clearSession = () => setSession(null);
+export const getRefreshToken = () => refreshToken;
 
 /* Datos de la cuenta logueada, leídos del JWT (no se valida la firma: solo para la UI).
    { sub: username, uid: id del usuario, tid: id del tenant, role: 'ADMIN' | 'USER' } */
@@ -54,27 +62,41 @@ async function refreshAccessToken() {
   if (!refreshToken) throw new ApiError(401, EXPIRED);
   if (!refreshing) {
     refreshing = (async () => {
+      const used = refreshToken;
       let res;
       try {
         res = await fetch(`${BASE}${REFRESH_PATH}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
+          body: JSON.stringify({ refreshToken: used }),
         });
       } catch {
         throw new ApiError(0, 'No se pudo conectar con el servidor. Revisa que la API esté en ejecución.');
       }
+      // Falla temporal del servidor: se conserva la sesión para poder reintentar.
+      if (res.status >= 500) throw new ApiError(res.status, 'El servidor no está disponible. Intenta de nuevo en un momento.');
       const data = res.ok ? await res.json().catch(() => null) : null;
+      // Si mientras tanto se cerró la sesión, no hay que revivirla con esta respuesta.
+      if (refreshToken !== used) throw new ApiError(401, EXPIRED);
       if (!data?.token) { clearSession(); throw new ApiError(401, EXPIRED); }
       // El backend rota el refresh token: hay que guardar el nuevo, el anterior ya no sirve.
       setSession(data);
-      return data.token;
+      return data;
     })().finally(() => { refreshing = null; });
   }
   return refreshing;
 }
 
-const NO_REFRESH = ['/api/v1/auth/login', '/api/v1/auth/register', REFRESH_PATH];
+/* Recupera la sesión al abrir el panel. Devuelve true si hay sesión, false si hay que iniciar sesión.
+   Lanza ApiError si el refresh token venció o si no se pudo contactar a la API. */
+export async function restoreSession() {
+  if (token) return true;
+  if (!refreshToken) return false;
+  await refreshAccessToken();
+  return true;
+}
+
+const NO_REFRESH = ['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/logout', REFRESH_PATH];
 const LOGIN_API = ['/api/v1/auth/login'];
 
 

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SEED, money, uid, resizeImage, uploadPending, isPending, imgUrl } from '../lib.js';
 import { authApi } from '../api/index.js';
-import { setSession, clearSession, getClaims } from '../api/http.js';
+import { setSession, clearSession, getClaims, getToken, getRefreshToken, restoreSession } from '../api/http.js';
 import { v, collect, hasErrors, clean, checkImage } from '../utils/Validator.js';
 import Field, { a11y } from './admin/Field.jsx';
 import Users from './admin/Users.jsx';
@@ -87,8 +87,9 @@ function Editor({ init, cats, onSave, onCancel }) {
 
 export default function Admin({ data, save, error }) {
   const { cats, items } = data;
-  const [auth, setAuth] = useState(false);
-  const [username, setUsername] = useState(''); // cuenta logueada, para el saludo
+  const [auth, setAuth] = useState(() => !!getToken());
+  const [restoring, setRestoring] = useState(() => !getToken() && !!getRefreshToken());
+  const [username, setUsername] = useState(() => getClaims()?.sub ?? ''); // cuenta logueada, para el saludo
   const [submitted, setSubmitted] = useState(false);
   const [f, setF] = useState({ username: '', password: '' });
   const [bad, setBad] = useState(false);
@@ -109,6 +110,23 @@ export default function Admin({ data, save, error }) {
 
 
 
+  // Al recargar la página, recupera la sesión con el refresh token guardado.
+  useEffect(() => {
+    if (!restoring) return;
+    restoreSession()
+      .then((ok) => { setUsername(getClaims()?.sub ?? ''); setAuth(ok); })
+      .catch((x) => setMsg(x.message))
+      .finally(() => setRestoring(false));
+  }, []);
+
+  const logout = () => {
+    const rt = getRefreshToken();
+    clearSession();
+    if (rt) authApi.logout(rt).catch(() => { /* sin conexión: la sesión local ya se borró */ });
+    setF({ username: '', password: '' }); setSubmitted(false); setMsg('');
+    setAuth(false);
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setSubmitted(true); 
@@ -125,6 +143,8 @@ export default function Admin({ data, save, error }) {
       setMsg(x.status === 401 || x.status === 403 ? 'Correo o contraseña incorrectos.' : x.message);
     } finally { setBusy(false); }
   };
+
+  if (restoring) return <div className="boot" role="status"><span className="spinner" aria-hidden="true" />Cargando…</div>;
 
   if (!auth) {
     return (
@@ -203,7 +223,7 @@ export default function Admin({ data, save, error }) {
     <div className="wrap adm">
       <div className="bar">
         <div><h1>Administrar catálogo</h1><span className="mut">{data.cfg.name}</span></div>
-        <div className="act hi-row">{username && <span className="hi">Hola, <b>{username}</b></span>}<a className="btn ghost sm" href="#inicio">Ver sitio</a><button className="btn ghost sm" onClick={() => { clearSession(); setAuth(false); }}>Salir</button></div>
+        <div className="act hi-row">{username && <span className="hi">Hola, <b>{username}</b></span>}<a className="btn ghost sm" href="#inicio">Ver sitio</a><button className="btn ghost sm" onClick={logout}>Salir</button></div>
       </div>
       {error && <div className="note err">{error}</div>}
       {msg && <div className="note">{msg}</div>}
